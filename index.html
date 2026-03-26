@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>💗 Women Safety Alert</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    /* ── Design Tokens ── */
+    :root {
+      --pink:       #F8BBD0;
+      --pink-deep:  #E91E8C;
+      --lavender:   #CE93D8;
+      --lavender-light: #F3E5F5;
+      --white:      #FFFFFF;
+      --text:       #4A4A4A;
+      --text-light: #7B7B7B;
+      --danger:     #C62828;
+      --success:    #2E7D32;
+      --warn-bg:    #FFF3E0;
+      --warn-text:  #E65100;
+      --radius:     16px;
+      --shadow:     0 4px 20px rgba(233,30,140,0.15);
+    }
+
+    /* ── Reset & Base ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      font-size: 16px;
+      background: var(--lavender-light);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* ── App Shell ── */
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      max-width: 430px;
+      margin: 0 auto;
+      background: var(--white);
+      position: relative;
+      box-shadow: 0 0 40px rgba(0,0,0,0.1);
+    }
+
+    /* ── Header ── */
+    #app-header {
+      background: linear-gradient(135deg, var(--pink) 0%, var(--lavender) 100%);
+      padding: 16px 20px 12px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    #app-header h1 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: 0.5px;
+    }
+    #app-header p {
+      font-size: 0.75rem;
+      color: var(--text-light);
+      margin-top: 2px;
+    }
+
+    /* ── Screens ── */
+    .screen {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 16px 80px;
+    }
+    .screen.active { display: flex; flex-direction: column; }
+
+    /* ── Bottom Nav ── */
+    #bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 430px;
+      background: var(--white);
+      border-top: 1px solid var(--pink);
+      display: flex;
+      z-index: 1000;
+    }
+    .nav-btn {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 0 8px;
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 0.65rem;
+      color: var(--text-light);
+      gap: 3px;
+      transition: color 0.2s;
+    }
+    .nav-btn .nav-icon { font-size: 1.4rem; }
+    .nav-btn.active { color: var(--pink-deep); }
+    .nav-btn.active .nav-icon { filter: drop-shadow(0 0 4px rgba(233,30,140,0.4)); }
+    .nav-btn:focus-visible { outline: 2px solid var(--pink-deep); outline-offset: -2px; }
+
+    /* ── Banners ── */
+    .banner {
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .banner.show { display: flex; align-items: center; gap: 8px; }
+    .banner-warn  { background: var(--warn-bg);  color: var(--warn-text); }
+    .banner-info  { background: #E8F5E9; color: var(--success); }
+    .banner-error { background: #FFEBEE; color: var(--danger); }
+    .banner-pink  { background: var(--pink); color: var(--text); }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- Header -->
+  <header id="app-header">
+    <h1>💗 Women Safety Alert</h1>
+    <p>Stay safe, stay connected</p>
+  </header>
+
+  <!-- ── HOME SCREEN ── -->
+  <section id="screen-home" class="screen active">
+    <!-- Banners -->
+    <div id="banner-no-contacts"  class="banner banner-warn">⚠️ Add a trusted contact to use SOS</div>
+    <div id="banner-location-warn" class="banner banner-warn">⚠️ Location may not be current</div>
+    <div id="banner-location-denied" class="banner banner-error">🚫 Location access denied. Enable in browser settings.</div>
+    <div id="banner-sharing" class="banner banner-pink">📡 Sharing live location…</div>
+    <div id="banner-sent" class="banner banner-info">✅ Emergency alert sent!</div>
+
+    <!-- SOS Button area -->
+    <div id="sos-area"></div>
+
+    <!-- Contact send results -->
+    <div id="send-results"></div>
+
+    <!-- Stop sharing button (conditional) -->
+    <div id="stop-sharing-wrap" style="display:none; margin-top:12px; text-align:center;">
+      <button id="stop-sharing-btn" class="btn-secondary">🛑 Stop Sharing Location</button>
+    </div>
+  </section>
+
+  <!-- ── CONTACTS SCREEN ── -->
+  <section id="screen-contacts" class="screen">
+    <div id="contacts-content"></div>
+  </section>
+
+  <!-- ── MAP SCREEN ── -->
+  <section id="screen-map" class="screen" style="padding:0 0 64px;">
+    <div id="map-container" style="width:100%; height:100%; min-height:400px;"></div>
+  </section>
+
+  <!-- Bottom Navigation -->
+  <nav id="bottom-nav" role="navigation" aria-label="Main navigation">
+    <button class="nav-btn active" data-screen="screen-home" aria-label="Home">
+      <span class="nav-icon">🏠</span>Home
+    </button>
+    <button class="nav-btn" data-screen="screen-contacts" aria-label="Contacts">
+      <span class="nav-icon">👥</span>Contacts
+    </button>
+    <button class="nav-btn" data-screen="screen-map" aria-label="Map">
+      <span class="nav-icon">📍</span>Map
+    </button>
+  </nav>
+</div>
+
+<script>
+'use strict';
+
+/* ════════════════════════════════════════════
+   CONTACT STORE  (localStorage-backed)
+   ════════════════════════════════════════════ */
+const ContactStore = (() => {
+  const KEY = 'wsa_contacts';
+  const MAX = 3;
+
+  function getAll() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; }
+    catch { return []; }
+  }
+  function _save(arr) { localStorage.setItem(KEY, JSON.stringify(arr)); }
+
+  function add(contact) {
+    const all = getAll();
+    if (all.length >= MAX) return { ok: false, error: `Maximum of ${MAX} contacts reached.` };
+    const entry = { id: crypto.randomUUID(), name: contact.name.trim(), phone: contact.phone.trim() };
+    _save([...all, entry]);
+    return { ok: true, contact: entry };
+  }
+  function update(contact) {
+    const all = getAll();
+    const idx = all.findIndex(c => c.id === contact.id);
+    if (idx === -1) return { ok: false, error: 'Contact not found.' };
+    all[idx] = { ...all[idx], name: contact.name.trim(), phone: contact.phone.trim() };
+    _save(all);
+    return { ok: true, contact: all[idx] };
+  }
+  function remove(id) {
+    _save(getAll().filter(c => c.id !== id));
+  }
+
+  return { getAll, add, update, remove, MAX };
+})();
+
+/* ════════════════════════════════════════════
+   PHONE VALIDATOR
+   ════════════════════════════════════════════ */
+function validatePhone(str) {
+  const trimmed = (str || '').trim();
+  const ok = /^\+?[0-9]{7,15}$/.test(trimmed);
+  return { valid: ok, error: ok ? null : 'Enter a valid phone number (7–15 digits, optional leading +).' };
+}
+
+/* ════════════════════════════════════════════
+   CONTACTS SCREEN  (render + form)
+   ════════════════════════════════════════════ */
+let editingId = null; // null = add mode, string = edit mode
+
+function renderContacts() {
+  const contacts = ContactStore.getAll();
+  const wrap = document.getElementById('contacts-content');
+  const atMax = contacts.length >= ContactStore.MAX;
+
+  wrap.innerHTML = `
+    <style>
+      .contacts-title { font-size:1.1rem; font-weight:700; margin-bottom:14px; color:var(--text); }
+      .contact-card {
+        background: var(--pink); border-radius: var(--radius);
+        padding: 12px 14px; margin-bottom: 10px;
+        display: flex; align-items: center; justify-content: space-between;
+        box-shadow: 0 2px 8px rgba(233,30,140,0.1);
+      }
+      .contact-info .c-name { font-weight:600; font-size:0.95rem; }
+      .contact-info .c-phone { font-size:0.8rem; color:var(--text-light); margin-top:2px; }
+      .contact-actions { display:flex; gap:8px; }
+      .btn-icon {
+        background:none; border:none; cursor:pointer; font-size:1.1rem;
+        padding:4px; border-radius:8px; transition:background 0.15s;
+      }
+      .btn-icon:hover { background: rgba(0,0,0,0.08); }
+      .btn-icon:focus-visible { outline:2px solid var(--pink-deep); }
+      .empty-state { text-align:center; color:var(--text-light); padding:30px 0; font-size:0.9rem; }
+      .max-banner {
+        background:var(--lavender); color:var(--text); border-radius:var(--radius);
+        padding:10px 14px; font-size:0.85rem; margin-bottom:12px; text-align:center;
+      }
+      .contact-form {
+        background:var(--lavender-light); border-radius:var(--radius);
+        padding:16px; margin-top:16px;
+      }
+      .contact-form h3 { font-size:1rem; margin-bottom:12px; color:var(--text); }
+      .form-group { margin-bottom:12px; }
+      .form-group label { display:block; font-size:0.8rem; font-weight:600; margin-bottom:4px; color:var(--text); }
+      .form-group input {
+        width:100%; padding:10px 12px; border:2px solid var(--pink);
+        border-radius:10px; font-size:0.95rem; color:var(--text);
+        background:var(--white); outline:none; transition:border-color 0.2s;
+      }
+      .form-group input:focus { border-color:var(--lavender); }
+      .form-group input:focus-visible { outline:2px solid var(--pink-deep); outline-offset:2px; }
+      .field-error { color:var(--danger); font-size:0.75rem; margin-top:4px; display:none; }
+      .field-error.show { display:block; }
+      .form-actions { display:flex; gap:10px; margin-top:4px; }
+      .btn-primary {
+        flex:1; padding:12px; background:linear-gradient(135deg,var(--pink-deep),var(--lavender));
+        color:var(--white); border:none; border-radius:12px; font-size:0.95rem;
+        font-weight:600; cursor:pointer; transition:opacity 0.2s;
+      }
+      .btn-primary:hover { opacity:0.9; }
+      .btn-primary:focus-visible { outline:2px solid var(--pink-deep); outline-offset:2px; }
+      .btn-cancel {
+        padding:12px 16px; background:var(--white); color:var(--text-light);
+        border:2px solid var(--pink); border-radius:12px; font-size:0.95rem;
+        cursor:pointer; transition:background 0.2s;
+      }
+      .btn-cancel:hover { background:var(--pink); }
+      .btn-cancel:focus-visible { outline:2px solid var(--pink-deep); outline-offset:2px; }
+      .btn-add-contact {
+        width:100%; padding:13px; background:var(--white);
+        border:2px dashed var(--lavender); border-radius:var(--radius);
+        color:var(--pink-deep); font-size:0.95rem; font-weight:600;
+        cursor:pointer; margin-top:4px; transition:background 0.2s;
+      }
+      .btn-add-contact:hover { background:var(--lavender-light); }
+      .btn-add-contact:focus-visible { outline:2px solid var(--pink-deep); outline-offset:2px; }
+    </style>
+
+    <p class="contacts-title">💌 Trusted Contacts</p>
+
+    ${atMax ? `<div class="max-banner">💜 Maximum of ${ContactStore.MAX} contacts reached</div>` : ''}
+
+    <div id="contact-list">
+      ${contacts.length === 0
+        ? `<div class="empty-state">🌸 No contacts yet.<br>Add someone you trust below.</div>`
+        : contacts.map(c => `
+          <div class="contact-card" data-id="${c.id}">
+            <div class="contact-info">
+              <div class="c-name">💗 ${escHtml(c.name)}</div>
+              <div class="c-phone">📞 ${escHtml(c.phone)}</div>
+            </div>
+            <div class="contact-actions">
+              <button class="btn-icon" onclick="startEdit('${c.id}')" aria-label="Edit ${escHtml(c.name)}">✏️</button>
+              <button class="btn-icon" onclick="deleteContact('${c.id}', '${escHtml(c.name)}')" aria-label="Delete ${escHtml(c.name)}">🗑️</button>
+            </div>
+          </div>`).join('')}
+    </div>
+
+    ${!atMax && editingId === null
+      ? `<button class="btn-add-contact" onclick="showAddForm()">＋ Add Contact</button>`
+      : ''}
+
+    <div id="contact-form-wrap"></div>
+  `;
+
+  // If we were in edit mode, re-render the form
+  if (editingId !== null) {
+    const c = contacts.find(x => x.id === editingId);
+    if (c) renderContactForm(c);
+  }
+}
+
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function showAddForm() {
+  editingId = null;
+  renderContactForm(null);
+}
+
+function startEdit(id) {
+  editingId = id;
+  const c = ContactStore.getAll().find(x => x.id === id);
+  if (c) renderContactForm(c);
+}
+
+function renderContactForm(contact) {
+  const wrap = document.getElementById('contact-form-wrap');
+  if (!wrap) return;
+  const isEdit = !!contact;
+  wrap.innerHTML = `
+    <div class="contact-form">
+      <h3>${isEdit ? '✏️ Edit Contact' : '➕ New Contact'}</h3>
+      <div class="form-group">
+        <label for="inp-name">Name</label>
+        <input id="inp-name" type="text" maxlength="50" placeholder="e.g. Mom" value="${isEdit ? escHtml(contact.name) : ''}" autocomplete="name" />
+        <div class="field-error" id="err-name"></div>
+      </div>
+      <div class="form-group">
+        <label for="inp-phone">Phone Number</label>
+        <input id="inp-phone" type="tel" placeholder="e.g. +1234567890" value="${isEdit ? escHtml(contact.phone) : ''}" autocomplete="tel" />
+        <div class="field-error" id="err-phone"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-primary" onclick="submitContactForm(${isEdit ? `'${contact.id}'` : 'null'})">${isEdit ? 'Save Changes' : 'Add Contact'}</button>
+        <button class="btn-cancel" onclick="cancelForm()">Cancel</button>
+      </div>
+    </div>`;
+}
+
+function submitContactForm(id) {
+  const nameEl  = document.getElementById('inp-name');
+  const phoneEl = document.getElementById('inp-phone');
+  const errName  = document.getElementById('err-name');
+  const errPhone = document.getElementById('err-phone');
+
+  let valid = true;
+  errName.classList.remove('show');
+  errPhone.classList.remove('show');
+
+  if (!nameEl.value.trim()) {
+    errName.textContent = 'Name is required.';
+    errName.classList.add('show');
+    valid = false;
+  }
+  const phoneCheck = validatePhone(phoneEl.value);
+  if (!phoneCheck.valid) {
+    errPhone.textContent = phoneCheck.error;
+    errPhone.classList.add('show');
+    valid = false;
+  }
+  if (!valid) return;
+
+  if (id) {
+    ContactStore.update({ id, name: nameEl.value, phone: phoneEl.value });
+  } else {
+    const result = ContactStore.add({ name: nameEl.value, phone: phoneEl.value });
+    if (!result.ok) { alert(result.error); return; }
+  }
+  editingId = null;
+  renderContacts();
+}
+
+function cancelForm() {
+  editingId = null;
+  renderContacts();
+}
+
+function deleteContact(id, name) {
+  if (confirm(`Remove "${name}" from your trusted contacts?`)) {
+    ContactStore.remove(id);
+    if (editingId === id) editingId = null;
+    renderContacts();
+  }
+}
+
+/* ════════════════════════════════════════════
+   SOS BUTTON  (render + press-and-hold)
+   ════════════════════════════════════════════ */
+function renderSOSArea() {
+  const area = document.getElementById('sos-area');
+  area.innerHTML = `
+    <style>
+      #sos-area {
+        display:flex; flex-direction:column; align-items:center;
+        justify-content:center; flex:1; gap:20px; padding:10px 0;
+      }
+      .sos-tagline { font-size:0.85rem; color:var(--text-light); text-align:center; }
+      #sos-btn {
+        width:160px; height:160px; border-radius:50%;
+        background:linear-gradient(145deg, #FF4081, #E91E8C);
+        border:none; cursor:pointer; color:var(--white);
+        font-size:1.1rem; font-weight:800; letter-spacing:1px;
+        box-shadow: 0 0 0 12px rgba(233,30,140,0.12), 0 8px 30px rgba(233,30,140,0.4);
+        display:flex; flex-direction:column; align-items:center; justify-content:center;
+        gap:4px; transition:transform 0.1s, box-shadow 0.1s;
+        user-select:none; -webkit-user-select:none; touch-action:none;
+        position:relative; overflow:hidden;
+      }
+      #sos-btn:disabled {
+        background:linear-gradient(145deg,#ccc,#aaa);
+        box-shadow:none; cursor:not-allowed;
+      }
+      #sos-btn:focus-visible { outline:3px solid var(--pink-deep); outline-offset:6px; }
+      #sos-btn .sos-icon { font-size:2.2rem; line-height:1; }
+      #sos-btn .sos-label { font-size:0.8rem; opacity:0.9; }
+      #sos-btn.holding {
+        transform:scale(0.95);
+        box-shadow:0 0 0 20px rgba(233,30,140,0.2), 0 4px 20px rgba(233,30,140,0.5);
+      }
+      #sos-progress-wrap {
+        width:160px; display:none; flex-direction:column; align-items:center; gap:6px;
+      }
+      #sos-progress-wrap.show { display:flex; }
+      #sos-progress {
+        width:100%; height:8px; border-radius:4px;
+        accent-color:var(--pink-deep);
+      }
+      #sos-progress-label { font-size:0.75rem; color:var(--text-light); }
+      #send-results { width:100%; }
+      .result-item {
+        display:flex; align-items:center; gap:8px;
+        background:var(--lavender-light); border-radius:10px;
+        padding:8px 12px; margin-bottom:6px; font-size:0.85rem;
+      }
+    </style>
+
+    <p class="sos-tagline">🌸 Press and hold the button for 2 seconds to send an emergency alert</p>
+
+    <button id="sos-btn" aria-label="SOS emergency button — hold for 2 seconds to activate">
+      <span class="sos-icon">🆘</span>
+      <span class="sos-label">Hold for SOS</span>
+    </button>
+
+    <div id="sos-progress-wrap">
+      <progress id="sos-progress" max="100" value="0"></progress>
+      <span id="sos-progress-label">Hold… 0%</span>
+    </div>
+  `;
+
+  initSOSHold();
+}
+
+/* ── Press-and-hold logic ── */
+let holdInterval = null;
+let holdTicks = 0;
+const HOLD_TOTAL_TICKS = 40; // 40 × 50ms = 2000ms
+
+function initSOSHold() {
+  const btn      = document.getElementById('sos-btn');
+  const progWrap = document.getElementById('sos-progress-wrap');
+  const prog     = document.getElementById('sos-progress');
+  const progLbl  = document.getElementById('sos-progress-label');
+
+  function startHold() {
+    if (btn.disabled) return;
+    holdTicks = 0;
+    btn.classList.add('holding');
+    progWrap.classList.add('show');
+    clearInterval(holdInterval);
+    holdInterval = setInterval(() => {
+      holdTicks++;
+      const pct = Math.round((holdTicks / HOLD_TOTAL_TICKS) * 100);
+      prog.value = pct;
+      progLbl.textContent = `Hold… ${pct}%`;
+      if (holdTicks >= HOLD_TOTAL_TICKS) {
+        clearInterval(holdInterval);
+        holdInterval = null;
+        btn.classList.remove('holding');
+        progWrap.classList.remove('show');
+        prog.value = 0;
+        if (navigator.vibrate) navigator.vibrate([200]);
+        activateSOS();
+      }
+    }, 50);
+  }
+
+  function cancelHold() {
+    if (!holdInterval) return;
+    clearInterval(holdInterval);
+    holdInterval = null;
+    holdTicks = 0;
+    btn.classList.remove('holding');
+    progWrap.classList.remove('show');
+    prog.value = 0;
+    progLbl.textContent = 'Hold… 0%';
+  }
+
+  btn.addEventListener('pointerdown', startHold);
+  btn.addEventListener('pointerup',   cancelHold);
+  btn.addEventListener('pointerleave', cancelHold);
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+/* ════════════════════════════════════════════
+   EMERGENCY ALERT DISPATCH
+   ════════════════════════════════════════════ */
+function buildAlertMessage(lat, lng) {
+  const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
+  return `🆘 I need help! Here is my live location:\n${mapsUrl}\n\nCoordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+}
+
+function showBanner(id, show) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('show', show);
+}
+
+function showSendResults(contacts, success) {
+  const wrap = document.getElementById('send-results');
+  if (!wrap) return;
+  wrap.innerHTML = contacts.map(c => `
+    <div class="result-item">
+      ${success ? '✅' : '📤'} <strong>${escHtml(c.name)}</strong> — ${escHtml(c.phone)}
+    </div>`).join('');
+}
+
+function activateSOS() {
+  const contacts = ContactStore.getAll();
+
+  // Guard: no contacts
+  if (contacts.length === 0) {
+    showBanner('banner-no-contacts', true);
+    setTimeout(() => showBanner('banner-no-contacts', false), 4000);
+    return;
+  }
+
+  // Hide stale banners
+  ['banner-no-contacts','banner-location-warn','banner-location-denied','banner-sent'].forEach(id => showBanner(id, false));
+
+  if (!navigator.geolocation) {
+    dispatchAlerts(contacts, null, true);
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      const { latitude: lat, longitude: lng } = pos.coords;
+      localStorage.setItem('wsa_last_coords', JSON.stringify({ lat, lng, ts: Date.now() }));
+      updateMapMarker(lat, lng);
+      dispatchAlerts(contacts, { lat, lng }, false);
+      startLocationWatcher();
+    },
+    err => {
+      if (err.code === err.PERMISSION_DENIED) {
+        showBanner('banner-location-denied', true);
+        const btn = document.getElementById('sos-btn');
+        if (btn) btn.disabled = true;
+        return;
+      }
+      // Unavailable or timeout — use last known
+      const last = getLastCoords();
+      dispatchAlerts(contacts, last, true);
+      if (last) startLocationWatcher();
+    },
+    { timeout: 5000, maximumAge: 30000 }
+  );
+}
+
+function getLastCoords() {
+  try {
+    const raw = localStorage.getItem('wsa_last_coords');
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function dispatchAlerts(contacts, coords, locationStale) {
+  if (locationStale) showBanner('banner-location-warn', true);
+
+  const message = coords
+    ? buildAlertMessage(coords.lat, coords.lng)
+    : '🆘 I need help! I am in an emergency. Please contact me immediately.';
+
+  contacts.forEach(c => {
+    const smsUri = `sms:${encodeURIComponent(c.phone)}?body=${encodeURIComponent(message)}`;
+    try { window.open(smsUri, '_blank'); } catch {}
+  });
+
+  showBanner('banner-sent', true);
+  setTimeout(() => showBanner('banner-sent', false), 5000);
+  showSendResults(contacts, true);
+}
+
+/* ════════════════════════════════════════════
+   LIVE LOCATION WATCHER
+   ════════════════════════════════════════════ */
+let watchId = null;
+
+function startLocationWatcher() {
+  if (watchId !== null || !navigator.geolocation) return;
+
+  showBanner('banner-sharing', true);
+  const stopWrap = document.getElementById('stop-sharing-wrap');
+  if (stopWrap) stopWrap.style.display = 'block';
+
+  watchId = navigator.geolocation.watchPosition(
+    pos => {
+      const { latitude: lat, longitude: lng } = pos.coords;
+      localStorage.setItem('wsa_last_coords', JSON.stringify({ lat, lng, ts: Date.now() }));
+      updateMapMarker(lat, lng);
+    },
+    err => {
+      if (err.code === err.PERMISSION_DENIED) {
+        stopLocationWatcher();
+        showBanner('banner-location-denied', true);
+        const btn = document.getElementById('sos-btn');
+        if (btn) btn.disabled = true;
+      } else {
+        showBanner('banner-location-warn', true);
+      }
+    },
+    { enableHighAccuracy: true, maximumAge: 10000 }
+  );
+}
+
+function stopLocationWatcher() {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+  showBanner('banner-sharing', false);
+  showBanner('banner-location-warn', false);
+  const stopWrap = document.getElementById('stop-sharing-wrap');
+  if (stopWrap) stopWrap.style.display = 'none';
+}
+
+/* ════════════════════════════════════════════
+   LEAFLET MAP
+   ════════════════════════════════════════════ */
+let map = null;
+let mapMarker = null;
+let mapInitialized = false;
+
+function initMap() {
+  if (mapInitialized) return;
+  mapInitialized = true;
+
+  map = L.map('map-container', { zoomControl: true }).setView([20, 0], 2);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19
+  }).addTo(map);
+
+  // If we already have coords, jump to them
+  const last = getLastCoords();
+  if (last) updateMapMarker(last.lat, last.lng);
+}
+
+function updateMapMarker(lat, lng) {
+  if (!map) return;
+  if (mapMarker) {
+    mapMarker.setLatLng([lat, lng]);
+  } else {
+    mapMarker = L.marker([lat, lng], {
+      icon: L.divIcon({
+        html: '<div style="font-size:2rem;line-height:1;">📍</div>',
+        className: '',
+        iconSize: [32, 32],
+        iconAnchor: [16, 32]
+      })
+    }).addTo(map).bindPopup('💗 You are here').openPopup();
+  }
+  map.setView([lat, lng], 15);
+}
+
+/* ════════════════════════════════════════════
+   NAVIGATION + BOOT
+   ════════════════════════════════════════════ */
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+
+  const screen = document.getElementById(id);
+  if (screen) screen.classList.add('active');
+
+  const btn = document.querySelector(`.nav-btn[data-screen="${id}"]`);
+  if (btn) btn.classList.add('active');
+
+  // Lazy-init map only when Map tab is first opened
+  if (id === 'screen-map') {
+    // Give the DOM a tick to make the container visible before Leaflet measures it
+    setTimeout(() => {
+      initMap();
+      if (map) map.invalidateSize();
+    }, 50);
+  }
+}
+
+/* ── Secondary button style (Stop Sharing) ── */
+const styleEl = document.createElement('style');
+styleEl.textContent = `
+  .btn-secondary {
+    padding:12px 24px; background:var(--white);
+    border:2px solid var(--pink-deep); border-radius:12px;
+    color:var(--pink-deep); font-size:0.95rem; font-weight:600;
+    cursor:pointer; transition:background 0.2s;
+  }
+  .btn-secondary:hover { background:var(--pink); }
+  .btn-secondary:focus-visible { outline:2px solid var(--pink-deep); outline-offset:2px; }
+`;
+document.head.appendChild(styleEl);
+
+/* ── Boot ── */
+document.addEventListener('DOMContentLoaded', () => {
+  // Wire nav buttons
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => showScreen(btn.dataset.screen));
+  });
+
+  // Wire Stop Sharing button
+  const stopBtn = document.getElementById('stop-sharing-btn');
+  if (stopBtn) stopBtn.addEventListener('click', stopLocationWatcher);
+
+  // Render dynamic sections
+  renderSOSArea();
+  renderContacts();
+
+  // Show home screen
+  showScreen('screen-home');
+
+  // Request location permission early so it's ready when SOS fires
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        localStorage.setItem('wsa_last_coords', JSON.stringify({ lat, lng, ts: Date.now() }));
+      },
+      () => {} // silent — errors handled in activateSOS
+    );
+  }
+});
+</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</body>
+</html>
